@@ -13,6 +13,7 @@ sed -i '2i src-git small https://github.com/kenzok8/small' feeds.conf.default
 # Drop the copies bundled in kenzok8/small so the native packages win.
 rm -rf feeds/small/daed feeds/small/luci-app-daed feeds/small/daed-geoip feeds/small/daed-geosite
 rm -rf feeds/small/dae feeds/small/luci-app-dae
+rm -rf feeds/small/luci-app-daede
 
 # 保险：host rust 引导默认强制下载 Rust CI 的预编译 LLVM（ci-artifacts），
 # 该产物会被 Rust CI 定期清理，一旦 404 整条 world 直接失败。

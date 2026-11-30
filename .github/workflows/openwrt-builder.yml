@@ -35,7 +35,7 @@ on:
       required_packages:
         description: 必须出现在最终 .config 中的软件包（逗号分隔）
         required: false
-        default: "daed"
+        default: "luci-app-passwall"
 
 concurrency:
   group: openwrt-shared-self-hosted-runner
@@ -137,7 +137,7 @@ jobs:
           make defconfig
           "$GITHUB_WORKSPACE/diy-part2.sh"
           grep -q '^CONFIG_TARGET_x86_64_DEVICE_generic=y' .config
-          grep -E '^(CONFIG_TARGET|CONFIG_PACKAGE_(luci-app-daed|daed|vmlinux-btf))' .config | head -60
+          grep -E '^(CONFIG_TARGET|CONFIG_PACKAGE_(luci-app-passwall|sing-box|xray-core))' .config | head -60
 
       - name: 校验配置完整性
         env:
