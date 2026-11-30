@@ -141,15 +141,18 @@ jobs:
           else
             echo "CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_SIZE" >> .config
           fi
-          # 内核 BTF：dae/honk 等 BPF CO-RE 程序依赖。BTF 要求 KERNEL_DEBUG_INFO=y 且不能是 REDUCED 模式，
-          # 否则 make defconfig 会静默丢掉该选项。24.10(6.6) 与 25.12(6.12) 都适用。
-          sed -i 's/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y/# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set/' .config
-          for opt in CONFIG_KERNEL_DEBUG_INFO=y CONFIG_KERNEL_DEBUG_INFO_BTF=y; do
+          # 内核 BTF + function tracer：dae/honk 等 BPF CO-RE 程序需要 BTF；honk 的 UDP 收包跟踪
+          # 走 fentry 挂载，还需要 FUNCTION_TRACER/DYNAMIC_FTRACE，否则挂载阶段报 EBUSY。
+          # BTF 要求 KERNEL_DEBUG_INFO=y 且不能是 REDUCED 模式，否则 make defconfig 会静默丢掉。
+          sed -i -e 's/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y/# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set/' \
+                 -e 's/^# CONFIG_KERNEL_FUNCTION_TRACER is not set/CONFIG_KERNEL_FUNCTION_TRACER=y/' .config
+          for opt in CONFIG_KERNEL_DEBUG_INFO=y CONFIG_KERNEL_DEBUG_INFO_BTF=y CONFIG_KERNEL_FUNCTION_TRACER=y CONFIG_KERNEL_DYNAMIC_FTRACE=y; do
             grep -qxF "$opt" .config || echo "$opt" >> .config
           done
           make defconfig
-          grep -qxF 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || {
-            echo '::error::内核 BTF 未启用（KERNEL_DEBUG_INFO_BTF 依赖不满足），终止编译'; exit 1; }
+          for opt in CONFIG_KERNEL_DEBUG_INFO_BTF=y CONFIG_KERNEL_FUNCTION_TRACER=y CONFIG_KERNEL_DYNAMIC_FTRACE=y; do
+            grep -qxF "$opt" .config || { echo "::error::内核选项未生效: $opt（依赖不满足），终止编译"; exit 1; }
+          done
           "$GITHUB_WORKSPACE/diy-part2.sh"
           grep -E '^(CONFIG_TARGET|CONFIG_KERNEL_DEBUG_INFO|CONFIG_PACKAGE_(luci-app-passwall|sing-box|xray-core))' .config | head -60
 
