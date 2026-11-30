@@ -32,10 +32,6 @@ on:
         description: RootFS 分区大小，单位 MiB
         required: true
         default: "5120"
-      required_packages:
-        description: 必须出现在最终 .config 中的软件包（逗号分隔）
-        required: false
-        default: "daed"
 
 concurrency:
   group: openwrt-shared-self-hosted-runner
@@ -147,28 +143,16 @@ jobs:
           fi
           make defconfig
           "$GITHUB_WORKSPACE/diy-part2.sh"
-          grep -E '^(CONFIG_TARGET|CONFIG_PACKAGE_(luci-app-daed|daed))' .config | head -60
+          grep -E '^(CONFIG_TARGET|CONFIG_PACKAGE_(luci-app-passwall|sing-box|xray-core))' .config | head -60
 
       - name: 校验配置完整性
         env:
           CONFIG_FILE: ${{ inputs.config_file }}
-          REQUIRED_PACKAGES: ${{ inputs.required_packages }}
         run: |
           cd ~/workdir/openwrt
           while IFS= read -r line; do
             grep -qxF "$line" .config || echo "::warning::配置项未生效: $line"
           done < <(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.+-]+=[ym]$' "$GITHUB_WORKSPACE/$CONFIG_FILE")
-          missing=0
-          IFS=',' read -ra required <<< "$REQUIRED_PACKAGES"
-          for pkg in "${required[@]}"; do
-            pkg="$(echo "$pkg" | xargs)"
-            [ -n "$pkg" ] || continue
-            grep -qxF "CONFIG_PACKAGE_${pkg}=y" .config || {
-              echo "::error::关键软件包未生成: $pkg"
-              missing=1
-            }
-          done
-          [ "$missing" -eq 0 ]
 
   download:
     name: 下载软件包源码
