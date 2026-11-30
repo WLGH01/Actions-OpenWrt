@@ -21,6 +21,13 @@ rm -rf feeds/small/luci-app-daede
 sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' \
   feeds/packages/lang/rust/Makefile
 
+# 25.12 已删除 luci-lib-docker、cgroupfs-mount、boost-system（Boost.System 已改为 header-only），
+# 但 kenzok8 的包仍声明这些依赖：编译期只是 WARNING，装 rootfs 时 apk 会直接
+# 报 "no such package" 并中断。这里去掉这些悬空依赖。
+sed -i '/+luci-lib-docker/d' feeds/kenzo/luci-app-dockerman/Makefile
+sed -i 's/ +cgroupfs-mount//' feeds/kenzo/luci-app-dockerman/Makefile
+sed -i 's/ +boost-system//' feeds/small/trojan/Makefile feeds/small/trojan-plus/Makefile
+
 # Remove conflicting native packages so the selected third-party feed wins.
 rm -rf feeds/luci/applications/luci-app-mosdns
 rm -rf feeds/packages/net/{alist,adguardhome,mosdns,xray*,v2ray*,sing*,smartdns}
