@@ -119,7 +119,7 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/diy-part1.sh" "$GITHUB_WORKSPACE/diy-part2.sh"
           cd ~/workdir/openwrt
           "$GITHUB_WORKSPACE/diy-part1.sh"
-          ./scripts/feeds update -a
+          ./scripts/feeds update -i
           ./scripts/feeds install -a
 
   config:
@@ -143,10 +143,15 @@ jobs:
           fi
           # 内核 BTF + function tracer：dae/honk 等 BPF CO-RE 程序需要 BTF；honk 的 UDP 收包跟踪
           # 走 fentry 挂载，还需要 FUNCTION_TRACER/DYNAMIC_FTRACE，否则挂载阶段报 EBUSY。
-          # BTF 要求 KERNEL_DEBUG_INFO=y 且不能是 REDUCED 模式，否则 make defconfig 会静默丢掉。
+          # BTF 要求 KERNEL_DEBUG_INFO=y 且显式关闭 KERNEL_DEBUG_INFO_REDUCED（否则 !BUILDBOT 下默认开启导致 BTF 被丢弃）。
           sed -i -e 's/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y/# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set/' \
-                 -e 's/^# CONFIG_KERNEL_FUNCTION_TRACER is not set/CONFIG_KERNEL_FUNCTION_TRACER=y/' .config
-          for opt in CONFIG_KERNEL_DEBUG_INFO=y CONFIG_KERNEL_DEBUG_INFO_BTF=y CONFIG_KERNEL_FUNCTION_TRACER=y CONFIG_KERNEL_DYNAMIC_FTRACE=y; do
+                 -e 's/^# CONFIG_KERNEL_DEBUG_INFO is not set/CONFIG_KERNEL_DEBUG_INFO=y/' \
+                 -e 's/^# CONFIG_KERNEL_DEBUG_INFO_BTF is not set/CONFIG_KERNEL_DEBUG_INFO_BTF=y/' \
+                 -e 's/^# CONFIG_KERNEL_FTRACE is not set/CONFIG_KERNEL_FTRACE=y/' \
+                 -e 's/^# CONFIG_KERNEL_FUNCTION_TRACER is not set/CONFIG_KERNEL_FUNCTION_TRACER=y/' \
+                 -e 's/^# CONFIG_KERNEL_DYNAMIC_FTRACE is not set/CONFIG_KERNEL_DYNAMIC_FTRACE=y/' .config
+          grep -qxF '# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set' .config || echo '# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set' >> .config
+          for opt in CONFIG_KERNEL_DEBUG_INFO=y CONFIG_KERNEL_DEBUG_INFO_BTF=y CONFIG_KERNEL_FTRACE=y CONFIG_KERNEL_FUNCTION_TRACER=y CONFIG_KERNEL_DYNAMIC_FTRACE=y; do
             grep -qxF "$opt" .config || echo "$opt" >> .config
           done
           make defconfig
@@ -195,7 +200,7 @@ jobs:
           # 过滤 WSL 中可能存在的 Windows 相对路径或无效 PATH，防止 find -execdir 报错
           export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           # 强制清理上一次（如中途取消）可能残留的编译进程，防止内存和 CPU 占用
-          pkill -9 -f "make|gcc|g\+\+|cc1|cc1plus|rustc|clang|ld" 2>/dev/null || true
+          pkill -9 -x "make|gcc|g\+\+|cc1|cc1plus|rustc|clang|ld" 2>/dev/null || true
           cd ~/workdir/openwrt
           if [ -n "$REQUESTED_JOBS" ]; then
             threads="$REQUESTED_JOBS"
@@ -219,7 +224,7 @@ jobs:
           # 过滤 WSL 中可能存在的 Windows 相对路径或无效 PATH，防止 find -execdir 报错
           export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           # 清理进程
-          pkill -9 -f "make|gcc|g\+\+|cc1|cc1plus|rustc|clang|ld" 2>/dev/null || true
+          pkill -9 -x "make|gcc|g\+\+|cc1|cc1plus|rustc|clang|ld" 2>/dev/null || true
           cd ~/workdir/openwrt
           echo '并行编译失败，开始单线程编译'
           make -j1 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
@@ -279,4 +284,4 @@ jobs:
     steps:
       - name: 清理残留进程
         run: |
-          pkill -9 -f "make|gcc|g\+\+|cc1|cc1plus|rustc|clang|ld" 2>/dev/null || true
+          pkill -9 -x "make|gcc|g\+\+|cc1|cc1plus|rustc|clang|ld" 2>/dev/null || true
