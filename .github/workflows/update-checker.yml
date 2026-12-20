@@ -1,58 +1,54 @@
-#
-# https://github.com/P3TERX/Actions-OpenWrt
-#
-# File: .github/workflows/update-checker.yml
-# Description: Source code update checker
-#
-# Copyright (c) 2019-2024 P3TERX <https://p3terx.com>
-#
-# This is free software, licensed under the MIT License.
-# See /LICENSE for more information.
-#
-
 name: 源码更新检查
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  REPO_URL: https://github.com/immortalwrt/immortalwrt
-  REPO_BRANCH: openwrt-24.10
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 20 * * *"
+
+permissions:
+  contents: read
 
 jobs:
   check:
+    if: github.event_name == 'workflow_dispatch' || vars.OPENWRT_AUTO_BUILD == 'true'
     runs-on: ubuntu-latest
-
+    outputs:
+      key: ${{ steps.source.outputs.key }}
+      changed: ${{ steps.cache.outputs.cache-hit != 'true' }}
     steps:
+      - name: 查询上游提交
+        id: source
+        shell: bash
+        env:
+          BRANCH: openwrt-24.10
+        run: |
+          sha=$(git ls-remote --exit-code https://github.com/immortalwrt/immortalwrt.git "refs/heads/$BRANCH" | cut -f1)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "key=firmware-$GITHUB_REF_NAME-$BRANCH-$sha" >> "$GITHUB_OUTPUT"
+      - name: 检查上次成功构建记录
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .commitHash
+          key: ${{ steps.source.outputs.key }}
+          lookup-only: true
 
-    - name: 获取源码提交哈希
-      id: getHash
-      run: |
-        git clone --depth 1 $REPO_URL -b $REPO_BRANCH .
-        echo "commitHash=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/custom-builder.yml
 
-    - name: 比较源码提交哈希
-      id: cacheHash
-      uses: actions/cache@v4
-      with:
-        path: .commitHash
-        key: commitHash_${{ steps.getHash.outputs.commitHash }}
-
-    - name: 保存新的提交哈希
-      if: steps.cacheHash.outputs.cache-hit != 'true'
-      run: |
-        echo ${{ steps.getHash.outputs.commitHash }} | tee .commitHash
-
-    - name: 触发固件编译
-      if: steps.cacheHash.outputs.cache-hit != 'true'
-      uses: peter-evans/repository-dispatch@v3
-      with:
-        token: ${{ github.token }}
-        event-type: Source Code Update
-
-    - name: 删除旧的工作流运行记录
-      uses: Mattraks/delete-workflow-runs@v2
-      with:
-        retain_days: 0
-        keep_minimum_runs: 2
+  record:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 记录已构建版本
+        env:
+          KEY: ${{ needs.check.outputs.key }}
+        run: printf '%s\n' "$KEY" > .commitHash
+      - uses: actions/cache/save@v4
+        with:
+          path: .commitHash
+          key: ${{ needs.check.outputs.key }}
