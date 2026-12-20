@@ -11,6 +11,7 @@ fail() { echo "::error::$*" >&2; exit 1; }
 git check-ref-format "refs/heads/$REPO_BRANCH" || fail "源码分支名称无效"
 [[ "$REPO_BRANCH" != -* ]] || fail "源码分支名称无效"
 [[ -s "$workspace/$CONFIG_FILE" && -s "$workspace/$FEEDS_FILE" ]] || fail "找不到配置或 feeds 文件"
+bash "$workspace/ci/validate.sh" source "$workspace/$FEEDS_FILE"
 if [[ "$mode" == firmware ]]; then
   [[ "$ROOTFS_SIZE" =~ ^[1-9][0-9]*$ ]] || fail "RootFS 大小无效"
 else
@@ -84,13 +85,7 @@ if ! make -j"$jobs"; then
   make -j1 V=s
 fi
 
-# A previous run's images must never make an empty build look successful.
-shopt -s nullglob
-images=("$target"/*-combined*.img "$target"/*-combined*.img.gz)
-(( ${#images[@]} )) || fail "未生成 x86/64 combined 固件"
-for image in "${images[@]}"; do
-  [[ -s "$image" ]] || fail "镜像为空 $image"
-done
+bash "$workspace/ci/validate.sh" firmware "$target"
 mkdir -p "$workspace/firmware"
 find "$target" -maxdepth 1 -type f -exec cp -pt "$workspace/firmware/" -- {} +
 ls -lh "$workspace/firmware"

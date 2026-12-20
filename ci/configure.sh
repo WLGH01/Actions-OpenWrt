@@ -16,6 +16,15 @@ if [[ "$mode" == packages ]]; then
   ' selected.config .config > .config.base
   cat .config.base selected.config > .config
 else
+  # ImmortalWrt renamed the OAF LuCI frontend. Prefer the original if still available.
+  if grep -qxF CONFIG_PACKAGE_luci-app-oaf=y .config &&
+     ! compgen -G 'package/feeds/*/luci-app-oaf/Makefile' >/dev/null &&
+     [[ -f package/feeds/luci/luci-app-appfilter/Makefile ]]; then
+    echo "使用上游 OAF 包名 luci-app-appfilter"
+    sed -i -e 's/^CONFIG_PACKAGE_luci-app-oaf=/CONFIG_PACKAGE_luci-app-appfilter=/' \
+           -e 's/^CONFIG_PACKAGE_luci-i18n-oaf-/CONFIG_PACKAGE_luci-i18n-appfilter-/' .config
+  fi
+  cp .config .ci-requested.config
   sed -i '/^CONFIG_TARGET_ROOTFS_PARTSIZE=/d' .config
   printf '\nCONFIG_TARGET_ROOTFS_PARTSIZE=%s\n' "$ROOTFS_SIZE" >> .config
 fi
@@ -36,10 +45,11 @@ for opt in TARGET_x86_64_DEVICE_generic KERNEL_DEBUG_INFO_BTF KERNEL_FUNCTION_TR
   grep -qxF "CONFIG_$opt=y" .config || { echo "::error::配置项未生效 $opt"; exit 1; }
 done
 if [[ "$mode" == firmware ]]; then
+  bash "$workspace/ci/validate.sh" config
   grep -qxF "CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_SIZE" .config || { echo "::error::RootFS 大小未生效"; exit 1; }
   awk 'NR == FNR { actual[$0]=1; next }
     /^CONFIG_PACKAGE_[A-Za-z0-9_.+-]+=[ym]$/ && !($0 in actual) {print "::warning::配置项未生效 " $0}
-  ' .config "$workspace/$CONFIG_FILE"
+  ' .config .ci-requested.config
 else
   sed -E 's/^CONFIG_PACKAGE_([^=]+)=.*/\1/' selected.config | sort -u > selected.txt
   while IFS= read -r pkg; do
