@@ -1,143 +1,49 @@
-﻿name: 鍗曠嫭缂栬瘧 IPK 杞欢鍖?
+name: 单独编译 IPK 或 APK 软件包
 
 on:
   workflow_dispatch:
     inputs:
       package_config:
-        description: IPK package configuration file
+        description: 软件包配置文件
+        type: string
         required: true
         default: ipk.config
       build_jobs:
-        description: Build jobs; empty uses logical CPUs minus 2
-        required: false
-        default: ""
+        description: 编译并发数，留空使用逻辑线程数减 2
+        type: string
 
-concurrency:
-  group: openwrt-shared-self-hosted-runner
-  cancel-in-progress: false
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  REPO_URL: https://github.com/immortalwrt/immortalwrt
-  REPO_BRANCH: openwrt-25.12
-  TZ: Asia/Shanghai
+permissions:
+  contents: read
 
 jobs:
   build-ipk:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
-    permissions:
-      contents: read
+    env:
+      TZ: Asia/Shanghai
     steps:
-      - name: 妫€鍑轰粨搴撻厤缃?
-        uses: actions/checkout@v5
-
-      - name: 瀹夎缂栬瘧渚濊禆
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 安装编译依赖
+        run: bash ci/dependencies.sh
+      - name: 编译并核对所选软件包
+        id: format
+        shell: bash
         env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ack asciidoc autoconf automake autopoint binutils bison build-essential \
-            bzip2 ccache cmake cpio curl device-tree-compiler dwarves fastjar flex gawk \
-            gettext gcc-multilib g++-multilib git gperf help2man intltool \
-            libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev \
-            libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev \
-            libpython3-dev libreadline-dev libssl-dev libtool make ninja-build \
-            p7zip-full patch pkgconf python3 python3-pyelftools python3-setuptools \
-            qemu-utils rsync scons squashfs-tools subversion swig texinfo unzip \
-            vim wget xsltproc zlib1g-dev
-          sudo timedatectl set-timezone "$TZ"
-
-      - name: 鑾峰彇婧愮爜
-        run: |
-          mkdir -p ~/workdir
-          if [ -d ~/workdir/openwrt/.git ]; then
-            cd ~/workdir/openwrt
-            git remote set-url origin "$REPO_URL"
-            git fetch --depth=1 origin "$REPO_BRANCH"
-            git checkout -B "$REPO_BRANCH" "origin/$REPO_BRANCH"
-            git reset --hard "origin/$REPO_BRANCH"
-          elif [ -e ~/workdir/openwrt ]; then
-            echo '鍙戠幇闈?Git 鐨?~/workdir/openwrt锛屽仠姝笖涓嶅垹闄ゃ€?
-            exit 1
-          else
-            git clone --depth=1 --single-branch --branch "$REPO_BRANCH" "$REPO_URL" ~/workdir/openwrt
-          fi
-
-      - name: 鏇存柊杞欢婧愬苟搴旂敤杞欢鍖呴厤缃?
-        env:
+          REPO_URL: https://github.com/immortalwrt/immortalwrt
+          REPO_BRANCH: openwrt-25.12
+          CONFIG_FILE: .config
+          FEEDS_FILE: feeds.conf.default
           PACKAGE_CONFIG: ${{ inputs.package_config }}
-        run: |
-          test -s "$PACKAGE_CONFIG"
-          cp "$PACKAGE_CONFIG" ~/workdir/openwrt/ipk.config
-          cd ~/workdir/openwrt
-          cp "$GITHUB_WORKSPACE/feeds.conf.default" feeds.conf.default
-          chmod +x "$GITHUB_WORKSPACE/diy-part1.sh"
-          "$GITHUB_WORKSPACE/diy-part1.sh"
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
-          cp "$GITHUB_WORKSPACE/.config" .config
-          cat ipk.config >> .config
-          make defconfig
-          grep -E '^CONFIG_PACKAGE_.*=[ym]$' ipk.config > selected-packages.config
-          test -s selected-packages.config
-          sed -E 's/^CONFIG_PACKAGE_([^=]+)=[ym]$/\1/' selected-packages.config > selected-packages.txt
-          cat selected-packages.txt
-
-      - name: 涓嬭浇杞欢鍖呮簮鐮?
-        run: |
-          cd ~/workdir/openwrt
-          for attempt in 1 2 3; do
-            if make download -j2; then break; fi
-            if [ "$attempt" = 3 ]; then exit 1; fi
-            sleep 15
-          done
-          find dl -size -1024c -type f -print -delete
-
-      - name: 缂栬瘧閫変腑鐨?IPK 杞欢鍖?
-        env:
-          REQUESTED_JOBS: ${{ inputs.build_jobs }}
-        run: |
-          set -euo pipefail
-          cd ~/workdir/openwrt
-          if [ -n "$REQUESTED_JOBS" ]; then
-            jobs="$REQUESTED_JOBS"
-          else
-            jobs="$(nproc)"
-            if [ "$jobs" -gt 2 ]; then jobs=$((jobs - 2)); else jobs=1; fi
-          fi
-          case "$jobs" in (*[!0-9]*|0) echo 'Invalid build_jobs'; exit 1;; esac
-          : > "$GITHUB_WORKSPACE/ipk-build.log"
-          while IFS= read -r package; do
-            [ -n "$package" ] || continue
-            path="$(find package feeds -type d -name "$package" -print -quit 2>/dev/null || true)"
-            if [ -z "$path" ]; then
-              echo "Package source not found: $package" | tee -a "$GITHUB_WORKSPACE/ipk-build.log"
-              exit 1
-            fi
-            target="${path#./}"
-            echo "===== Building $package ($target) =====" | tee -a "$GITHUB_WORKSPACE/ipk-build.log"
-            make "$target/compile" -j"$jobs" 2>&1 | tee -a "$GITHUB_WORKSPACE/ipk-build.log"
-          done < selected-packages.txt
-
-      - name: 鏀堕泦 IPK 浜х墿
-        run: |
-          rm -rf "$GITHUB_WORKSPACE/ipk-out"
-          mkdir -p "$GITHUB_WORKSPACE/ipk-out"
-          if [ -d ~/workdir/openwrt/bin/packages ]; then
-            cp -a ~/workdir/openwrt/bin/packages/. "$GITHUB_WORKSPACE/ipk-out/"
-          fi
-          if [ -d ~/workdir/openwrt/bin/targets ]; then
-            cp -a ~/workdir/openwrt/bin/targets/. "$GITHUB_WORKSPACE/ipk-out/"
-          fi
-          find "$GITHUB_WORKSPACE/ipk-out" -name '*.ipk' | wc -l
-
-      - name: 涓婁紶 IPK 杞欢鍖?
+          BUILD_JOBS: ${{ inputs.build_jobs }}
+          CLEAN_BUILD: "true"
+        run: bash ci/build.sh packages 2>&1 | tee ipk-build.log
+      - name: 上传软件包和日志
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: openwrt-ipk-packages
+          name: openwrt-${{ steps.format.outputs.extension || 'package' }}-packages
           path: |
             ipk-out/
             ipk-build.log
