@@ -35,7 +35,13 @@
 
 [构建脚本](ci/build.sh) 先运行 [diy-part1.sh](diy-part1.sh) 更新和调整 feeds，再重建索引、安装 feeds。[配置脚本](ci/configure.sh) 仅修改构建目录内的配置副本，检查 BTF、FUNCTION_TRACER、DYNAMIC_FTRACE 和目标机型。24.10 预设同时选择两种 LLVM 工具链时，固件编译使用源码构建 LLVM。之后运行 [diy-part2.sh](diy-part2.sh) 设置默认 LAN 地址和软件包修补项。
 
-遇到问题先查看失败步骤和编译日志。日志中的“配置项未生效”表示该包在 `make defconfig` 后与预设不同，可对照 feeds 版本和依赖检查。缺少 combined 镜像或指定软件包时，工作流会报告失败。
+[校验脚本](ci/validate.sh) 会在以下阶段拦截异常，失败时不会发布新固件。
+
+- 获取源码前核对仓库分支、源码版本与 feeds 中的版本号。使用默认源时建议将源码分支留空。自定义仓库分支若不含版本号，只能核对 feeds 中声明的版本。
+- `make defconfig` 后及发布前分别核对配置和 `.manifest`，要求预选为 `=y` 的 LuCI 应用和关键服务都在。单独打包的 `=m` 项和插件子选项不作为固件必装包。若上游只有新版 OAF 管理页，构建副本会使用 `luci-app-appfilter` 对应原来的 `luci-app-oaf`。
+- 按选定的文件系统、启动方式和压缩格式逐个检查非空镜像。默认 24.10 需要 SquashFS 的 BIOS 和 EFI 两张镜像，25.12 与 main 还需要 EXT4 的 BIOS 和 EFI 镜像，共四张。
+
+遇到问题先查看日志中的缺包名称或镜像路径。其他“配置项未生效”警告可对照 feeds 版本和依赖排查。
 
 ## 许可证
 
